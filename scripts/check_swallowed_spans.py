@@ -11,7 +11,7 @@ need 27 seconds to say -- the question this script exists to force is not
 "what word was this" but "how much of this span is actually unaccounted for."
 
 For each suspect it prints:
-  - every source's text overlapping the span (CAN/QWN/REF/WEB -- pass whatever
+  - every source's text overlapping the span (CAN/COH/REF/WEB -- pass whatever
     you have; each is a plain SRT path)
   - how many cues `out.srt` (your current draft/final) has inside that same
     span, and their total text length
@@ -49,7 +49,7 @@ def load_srt(path):
 
 
 def overlap_text(cues, t0, t1, pad=10.0):
-    """10s default: wide enough to catch a full neighbouring Canary/Qwen3
+    """10s default: wide enough to catch a full neighbouring Canary/Cohere
     window (they run ~8s by default) even when the flagged span sits near a
     window boundary. A narrower pad reliably produces false "nothing here"
     reads against short-windowed sources -- the content is one window over,

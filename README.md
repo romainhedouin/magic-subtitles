@@ -14,7 +14,8 @@ you when it's confidently wrong.
 ## The approach
 
 1. **Transcribe the audio three times, with three unrelated model families** —
-   Whisper `large-v3` (Metal), NVIDIA's Canary-1B-v2, and Qwen3-ASR-1.7B. Where
+   Whisper `large-v3` (Metal), NVIDIA's Canary-1B-v2, and Cohere Transcribe
+   (Qwen3-ASR-1.7B for dub languages Cohere doesn't cover). Where
    all three agree, the line needs no more thought; where they disagree,
    that's the audio telling you it's genuinely ambiguous. This is what lets
    you stop scrutinizing 90%+ of the file.
@@ -46,7 +47,8 @@ just deliver the `.srt`, soft-mux it, or hard-burn it into the picture.
 ```bash
 brew install ffmpeg
 uv tool install mlx-whisper      # transcription, Metal
-uv tool install mlx-audio        # Canary + Qwen3-ASR, Metal
+uv tool install mlx-audio        # Canary + Cohere (+ Qwen3-ASR fallback), Metal
+uvx --from huggingface_hub hf auth login   # Cohere's weights are gated: accept its terms on Hugging Face first
 uv venv --python 3.12 .venv && source .venv/bin/activate && uv pip install whisperx  # word alignment
 ```
 

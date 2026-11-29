@@ -2,15 +2,18 @@
 """Draft vs every source for line-by-line review, with word-level disagreement.
 
     review_pairs.py <draft.srt> <from-cue> <to-cue> LABEL=file.srt [LABEL=...]
-                    [--asr CAN,QWN] [--tier both|one|all] [--rank]
+                    [--asr CAN,COH,QWN] [--tier both|one|all] [--rank]
 
     # the read this pipeline is built around:
-    review_pairs.py draft.srt 1 150 CAN=canary.srt QWN=qwen3.srt \\
+    review_pairs.py draft.srt 1 150 CAN=canary.srt COH=cohere.srt \\
                     REF=reference.srt WEB=web.srt
 
     # what to look at first, whole film, highest-signal cues only:
-    review_pairs.py draft.srt 1 9999 CAN=canary.srt QWN=qwen3.srt REF=ref.srt \\
+    review_pairs.py draft.srt 1 9999 CAN=canary.srt COH=cohere.srt REF=ref.srt \\
                     --rank --tier both
+
+    # dub language Cohere doesn't cover -- Qwen3-ASR takes its slot:
+    review_pairs.py draft.srt 1 150 CAN=canary.srt QWN=qwen3.srt REF=ref.srt
 
     # legacy two-argument form, still accepted:
     review_pairs.py draft.srt reference.srt 1 150
@@ -33,8 +36,9 @@ many *independent* sources dissent:
     one   exactly one disagrees                   -- read normally
     none  all support every word                  -- skim
 
-Measured on an 81-minute French film against 21 confirmed corrections: the
-"both" tier held 17 of them (81% recall) while being 23% of all cues.
+Measured on an 81-minute French film against 21 confirmed corrections, back
+when the third source was Qwen3-ASR rather than Cohere: the "both" tier held
+17 of them (81% recall) while being 23% of all cues.
 
 That is a RANKING, not a filter. Four known errors sat outside it -- two where
 both models garbled the same noisy passage, two where both models agreed with
@@ -44,8 +48,9 @@ Each source answers a different question, and they are not interchangeable:
 
   ASR  Whisper draft -- the timing authority, and the wording being judged.
   CAN  Canary-1B-v2. Independent listener (NeMo FastConformer lineage).
-  QWN  Qwen3-ASR-1.7B. Independent again, of Whisper *and* of Canary.
-       CAN and QWN both emit fixed windows -- never take timing from either.
+  COH  Cohere Transcribe 03-2026. Independent again, of Whisper *and* of Canary.
+  QWN  Qwen3-ASR-1.7B. Takes COH's slot for dub languages Cohere doesn't cover.
+       CAN, COH and QWN all emit fixed windows -- never take timing from any.
   REF  Subtitle track from the movie file, in the dub language. A different
        translation of the same scene: a strong error *detector*, a weak error
        *corrector*.
@@ -60,7 +65,7 @@ import re
 import sys
 
 WINDOW = 1.2        # seconds of slack: sources segment differently
-DEFAULT_ASR = ('CAN', 'QWN')
+DEFAULT_ASR = ('CAN', 'COH', 'QWN')   # whichever of these were passed get a vote
 
 
 def parse(path):

@@ -15,7 +15,7 @@ level, and correcting it against a real subtitle found for the film.
 |---|---|
 | `whisper-large-v3-mlx` | Timing (word-level, via forced alignment) + a first wording guess |
 | `Canary-1B-v2` | Independent listen, equal weight on wording |
-| `Qwen3-ASR-1.7B` | Independent listen, equal weight on wording |
+| `cohere-transcribe-03-2026` | Independent listen, equal weight on wording (Qwen3-ASR-1.7B for languages it doesn't cover) |
 | `wav2vec2-large-xlsr-53-<lang>` | Forced-aligns the chosen words to the audio for per-word timing — never changes a word |
 
 None of the three ASR passes is assumed more accurate than the others. Where
@@ -31,7 +31,8 @@ Ask up front, one message:
 
 1. **Language of the dub.** Default French, offer English, accept anything —
    just get the right code into `mlx_whisper --language`, `run_canary.py` /
-   `run_qwen3.py`'s language arg, and `align_words.py`'s aligner-model choice.
+   `run_cohere.py`'s language arg, and `align_words.py`'s aligner-model choice.
+   If Cohere doesn't cover the language (see Step 5), swap in `run_qwen3.py`.
 2. **Do you have a reference subtitle for this release**, or should one be
    searched for online? Always search even if the user has one — a second
    reference resolves cases the first can't. See Step 4.
@@ -159,15 +160,22 @@ Two things matter here, not just tuning:
    combined output for repeated lines:
    `grep -vE '^[0-9]+$|-->|^$' work/srt/*.srt | sort | uniq -c | sort -rn | head`
 
-**Canary-1B-v2 and Qwen3-ASR-1.7B, independent second and third opinions:**
+**Canary-1B-v2 and Cohere Transcribe, independent second and third opinions:**
 
 ```bash
 uv tool install mlx-audio
 "$(uv tool dir)/mlx-audio/bin/python" scripts/run_canary.py audio.wav work canary.srt fr
-"$(uv tool dir)/mlx-audio/bin/python" scripts/run_qwen3.py  audio.wav qwen3.srt fr
+"$(uv tool dir)/mlx-audio/bin/python" scripts/run_cohere.py audio.wav cohere.srt fr
 ```
 
-Both window the audio into short (~8s), silence-aligned chunks and reconstruct
+Cohere covers 14 languages: `en fr de es it pt nl pl el ar ja zh vi ko`. For
+any other dub, run `scripts/run_qwen3.py audio.wav qwen3.srt <lang>` instead and
+pass it as `QWN=qwen3.srt` wherever this guide says `COH=cohere.srt` — the
+review tools count whichever of CAN/COH/QWN they're given. Cohere has no
+language detection and will happily transcribe music as words, so
+`run_cohere.py` skips any window Silero hears no speech in.
+
+All three window the audio into short (~8s), silence-aligned chunks and reconstruct
 timing from the real cut points — mlx-audio's raw output has no per-window
 timestamps. Their cue bounds are **windows, not real cue timing** — treat them
 as wording sources only, never for timing. A run of the same phrase repeated
@@ -266,7 +274,7 @@ under it. For every flagged span:
 
 ```bash
 python3 scripts/check_swallowed_spans.py work/suspects.json draft.srt \
-  CAN=canary.srt QWN=qwen3.srt WEB=web.srt
+  CAN=canary.srt COH=cohere.srt WEB=web.srt
 ```
 
 This prints what every source says happened in that span. If an independent
@@ -373,7 +381,7 @@ const METHOD = `...paste the Authority Table and Decision Procedure below, plus 
   prompt -- a fresh subagent has none of this context otherwise...`
 
 const results = await pipeline(batches, ([lo,hi]) => agent(
-  `Review cues ${lo}-${hi} of draft.srt against CAN=canary.srt, QWN=qwen3.srt, ` +
+  `Review cues ${lo}-${hi} of draft.srt against CAN=canary.srt, COH=cohere.srt, ` +
   `WEB=web.srt. Read every cue in range, don't sample. ${METHOD}`,
   { schema: FINDINGS_SCHEMA, label: `cues ${lo}-${hi}` }))
 
@@ -391,7 +399,7 @@ call and merge its findings in by hand.
 |---|---|---|
 | Draft (Whisper) | Timing, and the wording being judged | — |
 | CAN (Canary) | What was said — independent listen | Timing (windows) |
-| QWN (Qwen3-ASR) | What was said — independent listen | Timing (windows) |
+| COH (Cohere, or QWN Qwen3-ASR) | What was said — independent listen | Timing (windows) |
 | WEB (reference) | Proper-noun spelling, scene meaning | Exact wording, timing |
 
 **Decision procedure, in order:**
@@ -540,7 +548,7 @@ python3 scripts/qa_srt.py fixed.srt web.srt
 Checks overlaps, non-monotonic or zero-length cues, line/length limits,
 reading-speed distribution, and coverage against the reference (cues in
 `web.srt` with nothing nearby in the output). Investigate any gap over a few
-seconds — cross-check `CAN`/`QWN`/`WEB` at that timestamp before concluding
+seconds — cross-check `CAN`/`COH`/`WEB` at that timestamp before concluding
 it's really missing rather than just differently worded or split.
 
 **Separate on-screen signage from missed dialogue** before trusting a
@@ -651,7 +659,8 @@ Verify the finished file's duration matches the source and the audio track is
 | `find_suspects.py` | Dictionary check to surface candidate errors (Pass A) |
 | `adjudicate.py` | Show the reference text at a suspect word's timecode |
 | `run_canary.py` | Independent second transcript, Canary-1B-v2 on Metal |
-| `run_qwen3.py` | Independent third transcript, Qwen3-ASR-1.7B on Metal |
+| `run_cohere.py` | Independent third transcript, Cohere Transcribe on Metal |
+| `run_qwen3.py` | Third transcript for dub languages Cohere doesn't cover, Qwen3-ASR-1.7B on Metal |
 | `fix_sentence_breaks.py` | Find and repair unpunctuated sentence starts; song-aware |
 | `apply_findings.py` | Apply Pass B/C findings (fix/retime/drop/reconstruct); splits off `ask` items |
 | `qa_srt.py` | Structural, readability, and coverage QA |
@@ -664,7 +673,7 @@ handful of places every time:
 | Where | Note |
 |---|---|
 | `run_whisper.py` language arg | ISO-639-1 (`fr`, `en`, ...) |
-| `run_canary.py` / `run_qwen3.py` language arg | ISO-639-1; Canary covers 25 European languages, Qwen3-ASR covers 52 |
+| `run_canary.py` / `run_cohere.py` language arg | ISO-639-1; Canary covers 25 European languages, Cohere 14 — outside those, use `run_qwen3.py` (52) |
 | `align_words.py` language arg | picks the wav2vec2 model |
 | `build_srt.py` / `fix_sentence_breaks.py` language arg | punctuation-spacing rules (e.g. French needs a space before `! ? ; :`) |
 
@@ -673,14 +682,19 @@ handful of places every time:
 ```bash
 brew install ffmpeg
 uv tool install mlx-whisper      # Step 5, Metal
-uv tool install mlx-audio        # Step 5, Canary + Qwen3-ASR
+uv tool install mlx-audio        # Step 5, Canary + Cohere (+ Qwen3-ASR fallback)
 uv venv --python 3.12 .venv && source .venv/bin/activate && uv pip install whisperx   # Step 6, wav2vec2
 uv pip install silero-vad   # Step 7, VAD cross-check; CPU-only, shares the whisperx venv
+uvx --from huggingface_hub hf auth login   # once: Cohere's weights are gated
 ```
 
-`mlx-audio` installs its own interpreter and serves both Canary and Qwen3-ASR
-— call scripts with it directly:
+`mlx-audio` installs its own interpreter and serves Canary, Cohere and
+Qwen3-ASR — call scripts with it directly:
 `"$(uv tool dir)/mlx-audio/bin/python" scripts/run_canary.py ...`.
+
+Cohere's weights need the terms accepted once at
+https://huggingface.co/CohereLabs/cohere-transcribe-03-2026 before that login
+can download them.
 
 `brew install ffmpeg` alone is not enough for hard-burn (no libass); see
 Step 14 for the keg-only `ffmpeg-full` check.
